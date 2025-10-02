@@ -1,0 +1,2 @@
+arrival_dist,popularity_dist,policy,cache_size,n,hit_rate,avg_latency,avg_score
+poisson,zipf,allkeys-lru,100mb,4219,0.7084617207869164,2.768191514576914,0.09387338240577836

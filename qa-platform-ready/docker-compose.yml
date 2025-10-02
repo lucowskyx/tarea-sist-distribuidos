@@ -1,0 +1,70 @@
+version: "3.9"
+x-env: &env
+  env_file: [.env]
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports: ['5432:5432']
+    volumes: ['pgdata:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD-SHELL','pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  redis:
+    image: redis:7
+    command: >
+      sh -c "redis-server --save '' --appendonly no --maxmemory ${CACHE_MAXMEMORY} --maxmemory-policy ${CACHE_LABEL}"
+    ports: ['6379:6379']
+    healthcheck:
+      test: ['CMD','redis-cli','ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  cache_api:
+    build: ./services/cache_api
+    <<: *env
+    depends_on:
+      redis: { condition: service_healthy }
+    ports: ['8001:8001']
+  responder_api:
+    build: ./services/responder_api
+    <<: *env
+    depends_on: ['ollama']
+    ports: ['8002:8002']
+  scorer_api:
+    build: ./services/scorer_api
+    <<: *env
+    ports: ['8003:8003']
+  loader:
+    build: ./services/loader
+    <<: *env
+    depends_on:
+      db: { condition: service_healthy }
+    volumes: ['./data:/data']
+  trafficgen:
+    build: ./services/trafficgen
+    <<: *env
+    depends_on:
+      db: { condition: service_healthy }
+      cache_api: { condition: service_started }
+      responder_api: { condition: service_started }
+      scorer_api: { condition: service_started }
+    command: ['python','-u','trafficgen.py','--iterations','5000','--arrival','poisson','--popularity','zipf']
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    ports: ['11434:11434']
+    volumes: ['ollamadata:/root/.ollama']
+    healthcheck:
+      test: ['CMD','wget','-qO-','http://localhost:11434/api/tags']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+volumes:
+  pgdata: {}
+  ollamadata: {}
